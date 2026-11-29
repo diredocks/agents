@@ -87,7 +87,9 @@ class ModelPlaceholderEditor extends CustomEditor {
 	}
 
 	override render(width: number): string[] {
-		const lines = super.render(width);
+		// `CustomEditor.render()` may return a cached array; copy before patching
+		// the placeholder into the content line.
+		const lines = [...super.render(width)];
 		if (this.getText().length > 0) return lines;
 
 		const placeholder = this.getPlaceholder();

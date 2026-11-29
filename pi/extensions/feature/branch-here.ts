@@ -53,9 +53,11 @@ interface UserTarget {
 	renderedText: string;
 }
 
-interface CachedLayout {
+/** A container's cached child layout (see `Container.render`). */
+interface CachedChildLines {
 	width: number;
-	children: Array<{ component: Component; height: number }>;
+	children: Component[];
+	parts: Array<readonly string[]>;
 }
 
 /** Plain text of a user message. */
@@ -110,11 +112,18 @@ function clickRows(
 	width: number,
 	ctx: ExtensionContext,
 ): Array<{ start: number; end: number; entryId: string }> {
-	const cached = (container as unknown as { mouseLayout?: CachedLayout }).mouseLayout;
+	const children = container.children ?? [];
+	const cached = (container as unknown as { childLines?: CachedChildLines }).childLines;
 	const layout =
-		cached && cached.width === width
-			? cached.children
-			: (container.children ?? []).map((component) => ({
+		cached &&
+		cached.width === width &&
+		cached.children.length === children.length &&
+		cached.children.every((component, index) => component === children[index])
+			? children.map((component, index) => ({
+					component,
+					height: cached.parts[index]?.length ?? 0,
+				}))
+			: children.map((component) => ({
 					component,
 					height: safeRenderHeight(component, width),
 				}));

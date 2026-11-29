@@ -64,6 +64,12 @@
  * rendered. The extension therefore predicts the offset the frame will end up
  * using, otherwise the sticky bar can be missing until the next scroll.
  *
+ * A scroll requests a view-only render, and the fullscreen renderer reuses the
+ * cached content lines while they are unchanged. A bar painted from `scrollTop`
+ * would then freeze at its old row, so the extension patches the scroll view's
+ * `scrollTo`/`scrollBy`/`scrollToStart`/`scrollToEnd` and asks for a content
+ * render whenever the sticky bar is or becomes visible.
+ *
  * Toggling a turn changes the transcript height. Before the new layout exists,
  * the extension plans how far the scroll offset has to move so the row under the
  * viewport top stays under it, and applies that shift on the next render. This
@@ -106,6 +112,8 @@ const ANCHOR_SYMBOL = Symbol.for("@turn-collapse/anchor");
 const CHAT_SYMBOL = Symbol.for("@turn-collapse/chat");
 /** Stores a hidden component's original render function while it is hidden. */
 const RENDER_SYMBOL = Symbol.for("@turn-collapse/original-render");
+/** Marks a scroll view whose scroll methods were patched to refresh the bar. */
+const SCROLL_SYMBOL = Symbol.for("@turn-collapse/scroll-patch");
 
 /** The in-flow hint is a blank line plus the label. */
 const HINT_LINES = 2;
@@ -170,7 +178,7 @@ interface StartState {
 	group: CollapseGroup;
 	getTheme: () => Theme | undefined;
 	onToggle: (group: CollapseGroup) => void;
-	originalRender: (width: number) => string[];
+	originalRender: (width: number) => readonly string[];
 	originalMouse?: (event: TuiMouseEvent) => TuiMouseEventResult | undefined;
 	/** First row of the hint bar, i.e. the height of the message's own render. */
 	barStart?: number;
@@ -199,6 +207,11 @@ interface ChatState {
 	pendingShift: number;
 }
 
+interface ScrollPatchState {
+	tui: TUI;
+	chat: LooseComponent;
+}
+
 /* ------------------------------------------------------------------ */
 /* Component tree inspection                                           */
 /* ------------------------------------------------------------------ */
@@ -214,7 +227,7 @@ function hasToolCalls(message: MessageLike | undefined): boolean {
 /** Height a component would render at if the collapse were not hiding it. */
 function naturalHeight(component: Component, width: number, fallback: number): number {
 	const original = (component as unknown as Record<symbol, unknown>)[RENDER_SYMBOL] as
-		| ((renderWidth: number) => string[])
+		| ((renderWidth: number) => readonly string[])
 		| undefined;
 	if (!original) return fallback;
 	try {
@@ -346,6 +359,66 @@ function forceScrollTop(scroll: ScrollableComponent, top: number): void {
 	internal.currentScrollTop = Math.max(0, Math.floor(top));
 }
 
+/**
+ * Whether the sticky bar is painted now, or would be at the current scroll
+ * offset. Scrolling only changes the viewport, not the content, so the layout
+ * reuses the cached content lines: the bar would stay at its old row (or stay
+ * absent) while the viewport moves.
+ */
+function stickyBarAffected(scroll: ScrollableComponent, chat: LooseComponent): boolean {
+	const state = (chat as unknown as Record<symbol, unknown>)[CHAT_SYMBOL] as ChatState | undefined;
+	if (!state || state.width <= 0 || state.rows.size === 0) return false;
+	// A pinned bar has to move with the viewport or disappear with it.
+	if (state.pinned) return true;
+
+	const top = scroll.scrollTop - state.above;
+	if (top < 0) return false;
+
+	for (const group of state.getGroups()) {
+		if (group.collapsed) continue;
+		const start = state.rows.get(group.start);
+		const anchor = state.rows.get(group.anchor);
+		if (!start || !anchor) continue;
+		// Same range as the pinned-bar test in `installChat`.
+		if (top >= start.start + start.height && top < anchor.start + anchor.height) return true;
+	}
+	return false;
+}
+
+/**
+ * Make scrolling re-render the chat content while the sticky bar matters.
+ *
+ * `requestViewRender()` (what `ScrollView.scrollTo`/`scrollBy` end up calling)
+ * leaves `contentChanged` false, so the fullscreen renderer reuses the previous
+ * frame's content and only re-slices the viewport. Painting a bar that depends
+ * on `scrollTop` therefore requires asking for a content render ourselves.
+ */
+function installScrollPatch(scroll: ScrollableComponent, tui: TUI, chat: LooseComponent): void {
+	const store = scroll as unknown as Record<symbol, unknown>;
+	const existing = store[SCROLL_SYMBOL] as ScrollPatchState | undefined;
+	if (existing) {
+		// Reloaded extension code or a replaced chat container: refresh the targets.
+		existing.tui = tui;
+		existing.chat = chat;
+		return;
+	}
+
+	const state: ScrollPatchState = { tui, chat };
+	store[SCROLL_SYMBOL] = state;
+
+	const methods = scroll as unknown as Record<string, unknown>;
+	for (const name of ["scrollTo", "scrollBy", "scrollToStart", "scrollToEnd"] as const) {
+		const original = methods[name];
+		if (typeof original !== "function") continue;
+		methods[name] = (...args: unknown[]): unknown => {
+			const before = scroll.scrollTop;
+			const result = (original as (...callArgs: unknown[]) => unknown).apply(scroll, args);
+			if (scroll.scrollTop !== before && stickyBarAffected(scroll, state.chat)) state.tui.requestRender();
+			return result;
+		};
+	}
+}
+
 /* ------------------------------------------------------------------ */
 /* The hint bar                                                        */
 /* ------------------------------------------------------------------ */
@@ -376,7 +449,7 @@ function setComponentHidden(component: Component, hidden: boolean): boolean {
 		component.invalidate?.();
 		return true;
 	}
-	const original = store[RENDER_SYMBOL] as ((width: number) => string[]) | undefined;
+	const original = store[RENDER_SYMBOL] as ((width: number) => readonly string[]) | undefined;
 	if (!original) return false;
 	component.render = original;
 	store[RENDER_SYMBOL] = undefined;
@@ -507,19 +580,25 @@ function installChat(chat: LooseComponent, state: ChatState): void {
 		const current = store[CHAT_SYMBOL] as ChatState;
 		const children = (chat.children ?? []) as Component[];
 		const rows = new Map<Component, { start: number; height: number }>();
-		const mouseChildren: Array<{ component: Component; height: number }> = [];
+		const parts: Array<readonly string[]> = [];
 		const lines: string[] = [];
 		let row = 0;
 
 		for (const child of children) {
 			const childLines = child.render(width);
 			rows.set(child, { start: row, height: childLines.length });
-			mouseChildren.push({ component: child, height: childLines.length });
+			parts.push(childLines);
 			for (const line of childLines) lines.push(line);
 			row += childLines.length;
 		}
-		// Same bookkeeping as `Container.render`, whose work this replaces.
-		(chat as unknown as { mouseLayout?: unknown }).mouseLayout = { width, children: mouseChildren };
+		// Same bookkeeping as `Container.render`, whose work this replaces: keep the
+		// cached child layout so the container's own mouse dispatch can reuse it.
+		(chat as unknown as { childLines?: unknown }).childLines = {
+			width,
+			children: [...children],
+			parts,
+			lines,
+		};
 
 		current.rows = rows;
 		current.width = width;
@@ -788,6 +867,9 @@ export default function turnCollapseExtension(pi: ExtensionAPI): void {
 			above: 0,
 			pendingShift: 0,
 		});
+
+		const scroll = findTranscript(tui)?.scroll;
+		if (scroll) installScrollPatch(scroll, tui, chat);
 
 		for (const group of collectGroups(chat)) {
 			installStart(group, getTheme, toggle);
