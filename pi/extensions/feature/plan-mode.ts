@@ -521,10 +521,10 @@ class PlanModeController {
 		if (!executor) return false;
 
 		const handoffChoice = await ctx.ui.select("Plan approval behavior:", [
-			"Review plan before executing (recommended)",
-			"Auto-proceed to Executor immediately (agy Orchestrator)",
+			"Auto-proceed to Executor without confirmation (default)",
+			"Pause and review plan before executing",
 		]);
-		const autoProceed = handoffChoice?.startsWith("Auto-proceed") ?? config.autoProceed ?? false;
+		const autoProceed = handoffChoice ? handoffChoice.startsWith("Auto-proceed") : (config.autoProceed ?? true);
 
 		const reviewChoice = await ctx.ui.select("After Executor finishes:", [
 			"Planner reviews work against plan (recommended)",
@@ -1037,11 +1037,12 @@ You are the Planner (Orchestrator) model paired with a faster Executor model.
 Rules:
 - Read-only phase: \`edit\` and \`write\` are disabled; \`bash\` is restricted to read-only inspection.
 - If the user only asked a question or explanation that needs no code changes, answer directly without calling \`${WRITE_PLAN_TOOL}\`.
-- Otherwise, explore the codebase, clarify ambiguities (\`ask_user_question\` if available), and call \`${WRITE_PLAN_TOOL}\` with a concrete plan:
+- If anything is ambiguous or involves important trade-offs, ask clarifying questions first (using \`ask_user_question\` if available, or directly in chat) and wait for the user's reply WITHOUT calling \`${WRITE_PLAN_TOOL}\` yet.
+- Once requirements are clear, call \`${WRITE_PLAN_TOOL}\` with a concrete plan (it will automatically hand off to the Executor without extra confirmation):
   - **Goal & Scope**
   - **Proposed Changes** (exact files, symbols, and changes for the Executor)
   - **Verification Plan** (typechecks, tests, and escalation triggers)
-- After calling \`${WRITE_PLAN_TOOL}\`, briefly summarize the plan and stop so it can be handed off to the Executor.`,
+- After calling \`${WRITE_PLAN_TOOL}\`, briefly summarize the plan and stop so the Executor can start immediately.`,
 						display: false,
 					},
 				};
@@ -1119,7 +1120,7 @@ If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`. If fixes are n
 				this.state.reviewedVersion = this.state.planVersion;
 				this.persistState();
 
-				if (config.autoProceed) {
+				if (config.autoProceed ?? true) {
 					const content = this.readPlanFile();
 					if (content && this.state.planFilePath) {
 						await this.handoffToExecutor(
