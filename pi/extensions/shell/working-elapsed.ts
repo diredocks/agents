@@ -18,24 +18,12 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { formatDuration } from "../../lib/duration.ts";
 
 const UPDATE_INTERVAL_MS = 1000;
 
-/** `12s`, `2m 3s`, or `1h 2m 3s`. */
-function formatElapsed(ms: number): string {
-	const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-	if (totalSeconds < 60) return `${totalSeconds}s`;
-
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	if (minutes < 60) return `${minutes}m ${seconds}s`;
-
-	const hours = Math.floor(minutes / 60);
-	return `${hours}h ${minutes % 60}m ${seconds}s`;
-}
-
 function workingMessage(startMs: number): string {
-	return `Working (${formatElapsed(Date.now() - startMs)})`;
+	return `Working (${formatDuration(Date.now() - startMs)})`;
 }
 
 export default function (pi: ExtensionAPI) {

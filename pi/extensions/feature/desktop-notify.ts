@@ -27,6 +27,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { formatDuration, type DurationFormat } from "../../lib/duration.ts";
 
 const APP_NAME = "Pi";
 const EXEC_TIMEOUT_MS = 4000;
@@ -203,15 +204,13 @@ function saveConfig(config: Config): void {
 	}
 }
 
-function formatDuration(ms: number): string {
-	const totalSeconds = Math.max(0, Math.round(ms / 1000));
-	if (totalSeconds < 60) return `${totalSeconds}s`;
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	if (minutes < 60) return seconds ? `${minutes}m${seconds}s` : `${minutes}m`;
-	const hours = Math.floor(minutes / 60);
-	return `${hours}h${minutes % 60}m`;
-}
+/** Notification durations are compact and drop zero trailing fields (`1h2m`, `2m`). */
+const NOTIFY_DURATION: DurationFormat = {
+	compact: true,
+	omitZeroSeconds: true,
+	omitHoursSeconds: true,
+	roundSeconds: true,
+};
 
 export default function (pi: ExtensionAPI) {
 	// The environment variable takes precedence over the config file.
@@ -273,7 +272,7 @@ export default function (pi: ExtensionAPI) {
 		if (session && project && session !== project) parts.push(`[${project}] ${session}`);
 		else parts.push(summary);
 		if (runStartedAt !== undefined) {
-			parts.push(`in ${formatDuration(Date.now() - runStartedAt)}`);
+			parts.push(`in ${formatDuration(Date.now() - runStartedAt, NOTIFY_DURATION)}`);
 		}
 		runStartedAt = undefined;
 

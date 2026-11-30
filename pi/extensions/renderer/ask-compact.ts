@@ -27,6 +27,7 @@
 
 import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderers, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { type Component, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { sanitizeLine, sanitizeLines } from "../../lib/text.ts";
 
 /** Tool name owned by `@juicesharp/rpiv-ask-user-question`. */
 const TOOL_NAME = "ask_user_question";
@@ -94,16 +95,6 @@ function asDetails(value: unknown): AskDetails | undefined {
 	const details = value as AskDetails;
 	if (!Array.isArray(details.answers) && typeof details.cancelled !== "boolean") return undefined;
 	return details;
-}
-
-/** Single line: collapse every control character (newlines included) to a space. */
-function sanitizeLine(text: unknown): string {
-	return typeof text === "string" ? text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ") : "";
-}
-
-/** Multi-line: keep newlines, neutralize the rest. */
-function sanitizeLines(text: string): string[] {
-	return text.split(/\r?\n/).map((line) => line.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]+/g, " "));
 }
 
 /** The model-facing envelope text, when present. */

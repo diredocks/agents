@@ -17,19 +17,7 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-
-function formatDuration(ms: number): string {
-	const totalSeconds = ms / 1000;
-	if (totalSeconds < 60) return `${totalSeconds.toFixed(1)}s`;
-
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds - minutes * 60;
-	if (minutes < 60) return `${minutes}m ${seconds.toFixed(1)}s`;
-
-	const hours = Math.floor(minutes / 60);
-	const restMinutes = minutes % 60;
-	return `${hours}h ${restMinutes}m ${seconds.toFixed(0)}s`;
-}
+import { formatDuration } from "../../lib/duration.ts";
 
 /** Label for an assistant message's model, including a provider-reported concrete model. */
 function formatResponseModel(message: { provider: string; model: string; responseModel?: string }): string {
@@ -83,7 +71,7 @@ export default function (pi: ExtensionAPI) {
 		const usedModels = collectUsedModels(ctx, sinceIso);
 		const model = usedModels.length > 0 ? usedModels.join(" → ") : formatSelectedModel(ctx);
 		const suffix = event.aborted ? " (aborted)" : "";
-		const message = `Elapsed ${formatDuration(elapsedMs)}${model ? ` · ${model}` : ""}${suffix}`;
+		const message = `Elapsed ${formatDuration(elapsedMs, { tenths: true })}${model ? ` · ${model}` : ""}${suffix}`;
 
 		if (ctx.hasUI) {
 			ctx.ui.notify(message, "info");

@@ -41,6 +41,7 @@ import {
 	type TuiMouseEventResult,
 	truncateToWidth,
 } from "@earendil-works/pi-tui";
+import { sanitize } from "../../lib/text.ts";
 
 /** Widget key owned by rpiv-todo; reusing it replaces that panel. */
 const WIDGET_KEY = "rpiv-todos";
@@ -77,11 +78,6 @@ interface TodoCounts {
 }
 
 const STATUSES: ReadonlySet<string> = new Set<TaskStatus>(["pending", "in_progress", "completed", "deleted"]);
-
-/** Drop control characters and escape sequences so a subject cannot recolor the line. */
-function sanitize(text: string): string {
-	return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
-}
 
 function asTask(value: unknown): TodoTask | undefined {
 	if (!value || typeof value !== "object") return undefined;

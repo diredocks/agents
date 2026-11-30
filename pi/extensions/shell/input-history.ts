@@ -33,6 +33,7 @@ import {
 	type TUI,
 	truncateToWidth,
 } from "@earendil-works/pi-tui";
+import { singleLine } from "../../lib/text.ts";
 
 const HISTORY_FILE = join(getAgentDir(), "history.json");
 const HISTORY_WIDGET = "input-history";
@@ -106,10 +107,6 @@ function remember(text: string): void {
 	history.unshift(entry);
 	if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
 	saveSoon();
-}
-
-function singleLine(text: string): string {
-	return text.replace(/\s*\n\s*/g, " ⏎ ");
 }
 
 /**

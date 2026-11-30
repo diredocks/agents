@@ -26,6 +26,7 @@ import type {
 	ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
+import { sanitize } from "../../lib/text.ts";
 
 /** Signatures the resolver has to produce, taken from the public renderer type. */
 type CallRenderer = NonNullable<ToolRenderers["renderCall"]>;
@@ -40,13 +41,6 @@ const TOOL_NAME = "todo";
 
 /** Renderer-state key holding the already-themed status echo. */
 const SUFFIX_KEY = "rpivTodoRowSuffix";
-
-/** Drop control characters so a subject cannot inject escapes into the row. */
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
-
-function sanitize(text: string): string {
-	return text.replace(CONTROL_CHARS, " ");
-}
 
 /** Read a rendered component back as its (still themed) text. */
 function renderedText(component: Component | undefined): string {
