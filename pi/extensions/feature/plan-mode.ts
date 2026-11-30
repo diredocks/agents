@@ -54,7 +54,6 @@ const STATUS_KEY = "plan-mode";
 const WRITE_PLAN_TOOL = "write_plan";
 const ESCALATE_TOOL = "escalate_to_planner";
 const COMPLETE_PLAN_TOOL = "complete_plan";
-const MUTATING_TOOLS = new Set<string>(["edit", "write"]);
 const PLANNER_TOOLS = new Set<string>([WRITE_PLAN_TOOL, COMPLETE_PLAN_TOOL]);
 const EXECUTOR_TOOLS = new Set<string>([ESCALATE_TOOL]);
 const ALL_MANAGED_TOOLS = new Set<string>([WRITE_PLAN_TOOL, ESCALATE_TOOL, COMPLETE_PLAN_TOOL]);
@@ -123,158 +122,6 @@ const EscalateParams = Type.Object({
 const CompletePlanParams = Type.Object({
 	summary: Type.String({ description: "Brief verification summary confirming the plan is complete" }),
 });
-
-/* ------------------------------------------------------------------ */
-/* Read-only bash command guard                                       */
-/* ------------------------------------------------------------------ */
-
-const DESTRUCTIVE_PATTERNS = [
-	/\brm\b/i,
-	/\brmdir\b/i,
-	/\bmv\b/i,
-	/\bcp\b/i,
-	/\bmkdir\b/i,
-	/\btouch\b/i,
-	/\bchmod\b/i,
-	/\bchown\b/i,
-	/\bchgrp\b/i,
-	/\bln\b/i,
-	/\btee\b/i,
-	/\btruncate\b/i,
-	/\bdd\b/i,
-	/\bshred\b/i,
-	/(^|[^<])>(?!>)/,
-	/>>/,
-	/\bnpm\s+(install|uninstall|update|ci|link|publish)/i,
-	/\byarn\s+(add|remove|install|publish)/i,
-	/\bpnpm\s+(add|remove|install|publish)/i,
-	/\bpip\s+(install|uninstall)/i,
-	/\bapt(-get)?\s+(install|remove|purge|update|upgrade)/i,
-	/\bbrew\s+(install|uninstall|upgrade)/i,
-	/\bgit\s+(add|commit|push|pull|merge|rebase|reset|checkout|switch|restore|branch\s+-[dDmM]|stash|cherry-pick|revert|tag|init|clone)/i,
-	/\bsudo\b/i,
-	/\bsu\b/i,
-	/\bkill\b/i,
-	/\bpkill\b/i,
-	/\bkillall\b/i,
-	/\breboot\b/i,
-	/\bshutdown\b/i,
-	/\bsystemctl\s+(start|stop|restart|enable|disable)/i,
-	/\bservice\s+\S+\s+(start|stop|restart)/i,
-	/\b(vim?|nano|emacs|code|subl)\b/i,
-];
-
-const SAFE_SEGMENT_PATTERNS = [
-	/^\s*cat\b/,
-	/^\s*head\b/,
-	/^\s*tail\b/,
-	/^\s*less\b/,
-	/^\s*more\b/,
-	/^\s*grep\b/,
-	/^\s*find\b/,
-	/^\s*ls\b/,
-	/^\s*pwd\b/,
-	/^\s*echo\b/,
-	/^\s*printf\b/,
-	/^\s*wc\b/,
-	/^\s*sort\b/,
-	/^\s*uniq\b/,
-	/^\s*diff\b/,
-	/^\s*file\b/,
-	/^\s*stat\b/,
-	/^\s*du\b/,
-	/^\s*df\b/,
-	/^\s*tree\b/,
-	/^\s*which\b/,
-	/^\s*whereis\b/,
-	/^\s*type\b/,
-	/^\s*env\b/,
-	/^\s*printenv\b/,
-	/^\s*uname\b/,
-	/^\s*whoami\b/,
-	/^\s*id\b/,
-	/^\s*date\b/,
-	/^\s*uptime\b/,
-	/^\s*ps\b/,
-	/^\s*free\b/,
-	/^\s*git\s+(status|log|diff|show|branch|remote|rev-parse|describe|config\s+--get|ls-)/i,
-	/^\s*npm\s+(list|ls|view|info|search|outdated|audit)/i,
-	/^\s*yarn\s+(list|info|why|audit)/i,
-	/^\s*node\s+(-v|--version)/i,
-	/^\s*python3?\s+(-V|--version)/i,
-	/^\s*jq\b/,
-	/^\s*sed\s+-n/i,
-	/^\s*awk\b/,
-	/^\s*rg\b/,
-	/^\s*fd\b/,
-	/^\s*bat\b/,
-	/^\s*eza\b/,
-	/^\s*true\b/,
-	/^\s*false\b/,
-	/^\s*test\b/,
-	/^\s*\[\s/,
-	/^\s*xargs\b/,
-	/^\s*cut\b/,
-	/^\s*tr\b/,
-	/^\s*basename\b/,
-	/^\s*dirname\b/,
-	/^\s*realpath\b/,
-];
-
-/** Split a shell command on unquoted `&&`, `||`, `;`, `|`, and newlines. */
-function splitShellSegments(command: string): string[] {
-	const segments: string[] = [];
-	let current = "";
-	let quote: "'" | '"' | undefined;
-	let escaped = false;
-
-	for (let i = 0; i < command.length; i++) {
-		const ch = command[i];
-		if (escaped) {
-			current += ch;
-			escaped = false;
-			continue;
-		}
-		if (ch === "\\" && quote !== "'") {
-			current += ch;
-			escaped = true;
-			continue;
-		}
-		if (quote) {
-			if (ch === quote) quote = undefined;
-			current += ch;
-			continue;
-		}
-		if (ch === "'" || ch === '"') {
-			quote = ch;
-			current += ch;
-			continue;
-		}
-		const two = command.slice(i, i + 2);
-		if (two === "&&" || two === "||") {
-			if (current.trim()) segments.push(current.trim());
-			current = "";
-			i++;
-			continue;
-		}
-		if (ch === ";" || ch === "|" || ch === "\n") {
-			if (current.trim()) segments.push(current.trim());
-			current = "";
-			continue;
-		}
-		current += ch;
-	}
-	if (current.trim()) segments.push(current.trim());
-	return segments;
-}
-
-export function isSafeReadOnlyCommand(command: string): boolean {
-	if (!command.trim()) return false;
-	if (DESTRUCTIVE_PATTERNS.some((p) => p.test(command))) return false;
-	const segments = splitShellSegments(command);
-	if (segments.length === 0) return false;
-	return segments.every((seg) => SAFE_SEGMENT_PATTERNS.some((p) => p.test(seg)));
-}
 
 /* ------------------------------------------------------------------ */
 /* Plan Review Overlay Component                                      */
@@ -613,10 +460,13 @@ class PlanModeController {
 		}
 		const base = this.state.toolsBeforePlanMode.filter((name) => !ALL_MANAGED_TOOLS.has(name));
 
-		if (this.isReadOnlyPhase()) {
-			const readOnly = base.filter((name) => !MUTATING_TOOLS.has(name));
-			const extra = this.state.phase === "reviewing" ? [...PLANNER_TOOLS] : [WRITE_PLAN_TOOL];
-			this.pi.setActiveTools([...new Set([...readOnly, ...extra])]);
+		if (this.state.phase === "planning") {
+			this.pi.setActiveTools([...new Set([...base, WRITE_PLAN_TOOL])]);
+			return;
+		}
+
+		if (this.state.phase === "reviewing") {
+			this.pi.setActiveTools([...new Set([...base, ...PLANNER_TOOLS])]);
 			return;
 		}
 
@@ -626,13 +476,7 @@ class PlanModeController {
 		}
 
 		// idle: restore original tools without orchestrator-only tools
-		const restored = [...base];
-		for (const tool of ["read", "bash", "edit", "write"]) {
-			if (!restored.includes(tool) && this.state.toolsBeforePlanMode.includes(tool)) {
-				restored.push(tool);
-			}
-		}
-		this.pi.setActiveTools(restored);
+		this.pi.setActiveTools(base);
 		this.state.toolsBeforePlanMode = undefined;
 	}
 
@@ -982,27 +826,6 @@ class PlanModeController {
 			},
 		});
 
-		this.pi.on("tool_call", async (event) => {
-			if (!this.isReadOnlyPhase()) return;
-
-			if (MUTATING_TOOLS.has(event.toolName)) {
-				return {
-					block: true,
-					reason: `Planner phase (read-only): \`${event.toolName}\` is disabled. Propose changes in \`${WRITE_PLAN_TOOL}\` for the Executor.`,
-				};
-			}
-
-			if (event.toolName === "bash") {
-				const command = typeof event.input?.command === "string" ? event.input.command : "";
-				if (!isSafeReadOnlyCommand(command)) {
-					return {
-						block: true,
-						reason: `Planner phase (read-only): bash command blocked. Propose commands in \`${WRITE_PLAN_TOOL}\` or exit with /plan off.\nCommand: ${command}`,
-					};
-				}
-			}
-		});
-
 		this.pi.on("context", async (event) => {
 			if (this.state.phase !== "idle") return;
 			return {
@@ -1031,11 +854,11 @@ class PlanModeController {
 				return {
 					message: {
 						customType: "plan-mode-context",
-						content: `[ORCHESTRATOR: PLANNER PHASE (Read-Only)]
+						content: `[ORCHESTRATOR: PLANNER PHASE]
 You are the Planner (Orchestrator) model paired with a faster Executor model.
 
 Rules:
-- Read-only phase: \`edit\` and \`write\` are disabled; \`bash\` is restricted to read-only inspection.
+- Planning phase: do NOT modify repository files or run mutating commands during this phase; only inspect the codebase and propose changes in \`${WRITE_PLAN_TOOL}\`.
 - If the user only asked a question or explanation that needs no code changes, answer directly without calling \`${WRITE_PLAN_TOOL}\`.
 - If anything is ambiguous or involves important trade-offs, ask clarifying questions first (using \`ask_user_question\` if available, or directly in chat) and wait for the user's reply WITHOUT calling \`${WRITE_PLAN_TOOL}\` yet.
 - Once requirements are clear, call \`${WRITE_PLAN_TOOL}\` with a concrete plan (it will automatically hand off to the Executor without extra confirmation):
@@ -1065,8 +888,8 @@ If a verification step fails repeatedly, an API behaves unexpectedly, or an unse
 				return {
 					message: {
 						customType: "plan-mode-context",
-						content: `[ORCHESTRATOR: PLANNER REVIEW PHASE (Read-Only)]
-Inspect the Executor's changes against the plan (${this.state.planFilePath ?? ""}) using read-only tools.
+						content: `[ORCHESTRATOR: PLANNER REVIEW PHASE]
+Inspect the Executor's changes against the plan (${this.state.planFilePath ?? ""}) without modifying repository files.
 If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`. If fixes are needed, update the plan via \`${WRITE_PLAN_TOOL}\` to hand back to the Executor.`,
 						display: false,
 					},
