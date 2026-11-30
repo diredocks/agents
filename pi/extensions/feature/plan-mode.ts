@@ -54,9 +54,6 @@ const STATUS_KEY = "plan-mode";
 const WRITE_PLAN_TOOL = "write_plan";
 const ESCALATE_TOOL = "escalate_to_planner";
 const COMPLETE_PLAN_TOOL = "complete_plan";
-const PLANNER_TOOLS = new Set<string>([WRITE_PLAN_TOOL, COMPLETE_PLAN_TOOL]);
-const EXECUTOR_TOOLS = new Set<string>([ESCALATE_TOOL]);
-const ALL_MANAGED_TOOLS = new Set<string>([WRITE_PLAN_TOOL, ESCALATE_TOOL, COMPLETE_PLAN_TOOL]);
 const MAX_REVIEW_ROUNDS = 3;
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -83,7 +80,6 @@ interface PlanModeState {
 	planVersion: number;
 	reviewedVersion: number;
 	reviewRounds: number;
-	toolsBeforePlanMode?: string[];
 	originalModel?: ModelSpec;
 }
 
@@ -290,10 +286,6 @@ class PlanModeController {
 		writeFileSync(this.getConfigPath(), `${JSON.stringify(config, null, 2)}\n`, "utf8");
 	}
 
-	private isReadOnlyPhase(): boolean {
-		return this.state.phase === "planning" || this.state.phase === "reviewing";
-	}
-
 	private formatSpec(spec?: ModelSpec): string {
 		if (!spec) return "current model";
 		return spec.thinking ? `${spec.id} (${spec.thinking})` : spec.id;
@@ -454,34 +446,11 @@ class PlanModeController {
 		ctx.ui.setStatus(STATUS_KEY, undefined);
 	}
 
-	private applyToolsForPhase(): void {
-		if (this.state.toolsBeforePlanMode === undefined) {
-			this.state.toolsBeforePlanMode = this.pi.getActiveTools();
-		}
-		const base = this.state.toolsBeforePlanMode.filter((name) => !ALL_MANAGED_TOOLS.has(name));
-
-		if (this.state.phase === "planning") {
-			this.pi.setActiveTools([...new Set([...base, WRITE_PLAN_TOOL])]);
-			return;
-		}
-
-		if (this.state.phase === "reviewing") {
-			this.pi.setActiveTools([...new Set([...base, ...PLANNER_TOOLS])]);
-			return;
-		}
-
-		if (this.state.phase === "executing") {
-			this.pi.setActiveTools([...new Set([...base, ...EXECUTOR_TOOLS])]);
-			return;
-		}
-
-		// idle: restore original tools without orchestrator-only tools
-		this.pi.setActiveTools(base);
-		this.state.toolsBeforePlanMode = undefined;
-	}
-
 	async enable(ctx: ExtensionContext, notify = true): Promise<void> {
-		if (this.state.phase !== "idle") return;
+		if (this.state.phase !== "idle") {
+			if (notify) ctx.ui.notify(`Already in plan mode (${this.state.phase}). Use /plan off to exit.`, "info");
+			return;
+		}
 		const config = await this.ensureModelsConfigured(ctx);
 
 		if (!this.state.originalModel && ctx.model) {
@@ -496,7 +465,6 @@ class PlanModeController {
 		this.state.reviewRounds = 0;
 		this.pendingEscalation = undefined;
 		this.pendingCompleteSummary = undefined;
-		this.applyToolsForPhase();
 		await this.switchToSpec(ctx, config.planner);
 		this.updateStatus(ctx);
 		this.persistState();
@@ -515,13 +483,12 @@ class PlanModeController {
 		this.state.reviewRounds = 0;
 		this.pendingEscalation = undefined;
 		this.pendingCompleteSummary = undefined;
-		this.applyToolsForPhase();
 		await this.switchToSpec(ctx, this.state.originalModel);
 		this.state.originalModel = undefined;
 		this.updateStatus(ctx);
 		this.persistState();
 		if (notify) {
-			ctx.ui.notify("Plan mode disabled. Original model & tools restored.", "info");
+			ctx.ui.notify("Plan mode disabled. Original model restored.", "info");
 		}
 	}
 
@@ -589,7 +556,6 @@ class PlanModeController {
 		const config = this.loadConfig();
 		this.state.phase = "executing";
 		this.pendingEscalation = undefined;
-		this.applyToolsForPhase();
 		await this.switchToSpec(ctx, config.executor);
 		this.updateStatus(ctx);
 		this.persistState();
@@ -614,7 +580,6 @@ class PlanModeController {
 	): Promise<void> {
 		const config = this.loadConfig();
 		this.state.phase = "planning";
-		this.applyToolsForPhase();
 		await this.switchToSpec(ctx, config.planner);
 		this.updateStatus(ctx);
 		this.persistState();
@@ -639,7 +604,6 @@ class PlanModeController {
 		const config = this.loadConfig();
 		this.state.phase = "reviewing";
 		this.state.reviewRounds += 1;
-		this.applyToolsForPhase();
 		await this.switchToSpec(ctx, config.planner);
 		this.updateStatus(ctx);
 		this.persistState();
@@ -797,11 +761,7 @@ class PlanModeController {
 				}
 
 				if (this.state.phase !== "idle") {
-					if (this.state.planVersion > 0 && this.isReadOnlyPhase()) {
-						await this.openPlanReview(ctx);
-					} else {
-						await this.disable(ctx, true);
-					}
+					ctx.ui.notify(`Already in plan mode (${this.state.phase}). Use /plan off to exit.`, "info");
 				} else {
 					await this.enable(ctx, true);
 				}
@@ -980,22 +940,14 @@ If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`. If fixes are n
 					planVersion: saved.data.planVersion ?? 0,
 					reviewedVersion: saved.data.reviewedVersion ?? 0,
 					reviewRounds: saved.data.reviewRounds ?? 0,
-					toolsBeforePlanMode: saved.data.toolsBeforePlanMode,
 					originalModel: saved.data.originalModel,
 				};
 			}
 
 			if (this.state.phase !== "idle") {
-				this.applyToolsForPhase();
 				const config = this.loadConfig();
 				const targetSpec = this.state.phase === "executing" ? config.executor : config.planner;
 				await this.switchToSpec(ctx, targetSpec);
-			} else {
-				const active = this.pi.getActiveTools();
-				const cleaned = active.filter((t) => !ALL_MANAGED_TOOLS.has(t));
-				if (cleaned.length !== active.length) {
-					this.pi.setActiveTools(cleaned);
-				}
 			}
 			this.updateStatus(ctx);
 		});
