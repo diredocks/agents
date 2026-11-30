@@ -308,8 +308,9 @@ class PlanModeController {
 			ctx.ui.notify(`Failed to switch to ${spec.provider}/${spec.id} (check auth).`, "warning");
 			return false;
 		}
-		if (spec.thinking) {
-			this.pi.setThinkingLevel(spec.thinking);
+		const targetThinking = spec.thinking ?? this.state.originalModel?.thinking;
+		if (targetThinking) {
+			this.pi.setThinkingLevel(targetThinking);
 		}
 		return true;
 	}
@@ -341,7 +342,9 @@ class PlanModeController {
 			...THINKING_LEVELS,
 		]);
 		const thinking =
-			levelChoice && levelChoice !== "keep current" ? (levelChoice as ThinkingLevel) : currentSpec?.thinking;
+			levelChoice && levelChoice !== "keep current"
+				? (levelChoice as ThinkingLevel)
+				: (currentSpec?.thinking ?? this.pi.getThinkingLevel());
 
 		return { provider: model.provider, id: model.id, thinking };
 	}
