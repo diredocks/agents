@@ -16,7 +16,7 @@
  * Then use ctrl+o to toggle between minimal (collapsed) and full (expanded) views.
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
 	createBashToolDefinition,
 	createEditToolDefinition,
@@ -28,6 +28,7 @@ import {
 	formatReadLineRange,
 } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
+import type { TSchema } from "typebox";
 import { homedir } from "node:os";
 
 /**
@@ -41,7 +42,16 @@ function shortenPath(path: string): string {
 	return path;
 }
 
-function createBuiltInTools(cwd: string) {
+/**
+ * Built-in tool definitions used only for their renderers.
+ *
+ * The renderers are pure: they read the result, the render options, the theme,
+ * and the render context, never the cwd the definition was created with. Their
+ * `execute` is never called — registration rebuilds it per call (see
+ * `withSessionCwd`).
+ */
+function renderBases() {
+	const cwd = process.cwd();
 	return {
 		read: createReadToolDefinition(cwd),
 		bash: createBashToolDefinition(cwd),
@@ -50,6 +60,25 @@ function createBuiltInTools(cwd: string) {
 		find: createFindToolDefinition(cwd),
 		grep: createGrepToolDefinition(cwd),
 		ls: createLsToolDefinition(cwd),
+	};
+}
+
+/**
+ * Rebuild a built-in tool's `execute` against the session cwd.
+ *
+ * `createXToolDefinition(cwd)` binds its file and shell operations to the cwd
+ * it was created with. The extension is loaded once, but the session cwd can
+ * change afterwards (`/new`, resume, fork), so the definition is recreated on
+ * every call from `ctx.cwd` instead of the process cwd captured at load time.
+ */
+function withSessionCwd<TParams extends TSchema, TDetails, TState>(
+	base: ToolDefinition<TParams, TDetails, TState>,
+	create: (cwd: string) => ToolDefinition<TParams, TDetails, TState>,
+): ToolDefinition<TParams, TDetails, TState> {
+	return {
+		...base,
+		execute: (toolCallId, params, signal, onUpdate, ctx) =>
+			create(ctx.cwd).execute(toolCallId, params, signal, onUpdate, ctx),
 	};
 }
 
@@ -118,13 +147,13 @@ function renderExpanded(
 }
 
 export default function (pi: ExtensionAPI) {
-	const tools = createBuiltInTools(process.cwd());
+	const bases = renderBases();
 
 	// =========================================================================
 	// Read Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.read,
+		...withSessionCwd(bases.read, createReadToolDefinition),
 
 		renderCall(args, theme, _context) {
 			const path = shortenPath(args.path || "");
@@ -141,7 +170,7 @@ export default function (pi: ExtensionAPI) {
 		renderResult(result, options, theme, context) {
 			if (isErrorResult(result)) return renderError(result, theme);
 			if (!options.expanded) return new Text("", 0, 0);
-			return renderExpanded(tools.read, result, options, theme, context);
+			return renderExpanded(bases.read, result, options, theme, context);
 		},
 	});
 
@@ -149,7 +178,7 @@ export default function (pi: ExtensionAPI) {
 	// Bash Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.bash,
+		...withSessionCwd(bases.bash, createBashToolDefinition),
 
 		renderCall(args, theme, _context) {
 			const command = args.command || "...";
@@ -162,7 +191,7 @@ export default function (pi: ExtensionAPI) {
 		renderResult(result, options, theme, context) {
 			if (isErrorResult(result)) return renderError(result, theme);
 			if (!options.expanded) return new Text("", 0, 0);
-			return renderExpanded(tools.bash, result, options, theme, context);
+			return renderExpanded(bases.bash, result, options, theme, context);
 		},
 	});
 
@@ -170,7 +199,7 @@ export default function (pi: ExtensionAPI) {
 	// Write Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.write,
+		...withSessionCwd(bases.write, createWriteToolDefinition),
 
 		renderCall(args, theme, _context) {
 			const path = shortenPath(args.path || "");
@@ -184,7 +213,7 @@ export default function (pi: ExtensionAPI) {
 		renderResult(result, options, theme, context) {
 			if (isErrorResult(result)) return renderError(result, theme);
 			if (!options.expanded) return new Text("", 0, 0);
-			return renderExpanded(tools.write, result, options, theme, context);
+			return renderExpanded(bases.write, result, options, theme, context);
 		},
 	});
 
@@ -192,7 +221,7 @@ export default function (pi: ExtensionAPI) {
 	// Edit Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.edit,
+		...withSessionCwd(bases.edit, createEditToolDefinition),
 		renderShell: "default",
 
 		renderCall(args, theme, _context) {
@@ -205,7 +234,7 @@ export default function (pi: ExtensionAPI) {
 		renderResult(result, options, theme, context) {
 			if (isErrorResult(result)) return renderError(result, theme);
 			if (!options.expanded) return new Text("", 0, 0);
-			return renderExpanded(tools.edit, result, options, theme, context);
+			return renderExpanded(bases.edit, result, options, theme, context);
 		},
 	});
 
@@ -213,7 +242,7 @@ export default function (pi: ExtensionAPI) {
 	// Find Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.find,
+		...withSessionCwd(bases.find, createFindToolDefinition),
 
 		renderCall(args, theme, _context) {
 			const pattern = args.pattern || "";
@@ -237,7 +266,7 @@ export default function (pi: ExtensionAPI) {
 				const count = countNonEmptyLines(text);
 				return count > 0 ? new Text(theme.fg("muted", ` → ${count} files`), 0, 0) : new Text("", 0, 0);
 			}
-			return renderExpanded(tools.find, result, options, theme, context);
+			return renderExpanded(bases.find, result, options, theme, context);
 		},
 	});
 
@@ -245,7 +274,7 @@ export default function (pi: ExtensionAPI) {
 	// Grep Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.grep,
+		...withSessionCwd(bases.grep, createGrepToolDefinition),
 
 		renderCall(args, theme, _context) {
 			const pattern = args.pattern || "";
@@ -273,7 +302,7 @@ export default function (pi: ExtensionAPI) {
 				const count = countNonEmptyLines(text);
 				return count > 0 ? new Text(theme.fg("muted", ` → ${count} matches`), 0, 0) : new Text("", 0, 0);
 			}
-			return renderExpanded(tools.grep, result, options, theme, context);
+			return renderExpanded(bases.grep, result, options, theme, context);
 		},
 	});
 
@@ -281,7 +310,7 @@ export default function (pi: ExtensionAPI) {
 	// Ls Tool
 	// =========================================================================
 	pi.registerTool({
-		...tools.ls,
+		...withSessionCwd(bases.ls, createLsToolDefinition),
 
 		renderCall(args, theme, _context) {
 			const path = shortenPath(args.path || ".");
@@ -303,7 +332,7 @@ export default function (pi: ExtensionAPI) {
 				const count = countNonEmptyLines(text);
 				return count > 0 ? new Text(theme.fg("muted", ` → ${count} entries`), 0, 0) : new Text("", 0, 0);
 			}
-			return renderExpanded(tools.ls, result, options, theme, context);
+			return renderExpanded(bases.ls, result, options, theme, context);
 		},
 	});
 }
