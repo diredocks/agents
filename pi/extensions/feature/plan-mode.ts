@@ -787,6 +787,32 @@ class PlanModeController {
 		});
 
 		this.pi.on("context", async (event) => {
+			if (this.state.phase === "executing") {
+				let execStartIdx = -1;
+				for (let i = event.messages.length - 1; i >= 0; i--) {
+					const m = event.messages[i];
+					if (m.role !== "user") continue;
+					const content = m.content;
+					const text =
+						typeof content === "string"
+							? content
+							: Array.isArray(content)
+								? content
+										.filter((c): c is TextContent => c.type === "text")
+										.map((c) => c.text)
+										.join("")
+								: "";
+					if (text.startsWith("Execute the approved implementation plan ")) {
+						execStartIdx = i;
+						break;
+					}
+				}
+				if (execStartIdx !== -1) {
+					return { messages: event.messages.slice(execStartIdx) };
+				}
+				return;
+			}
+
 			if (this.state.phase !== "idle") return;
 			return {
 				messages: event.messages.filter((m) => {
