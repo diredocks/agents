@@ -308,8 +308,9 @@ class PlanModeController {
 			ctx.ui.notify(`Failed to switch to ${spec.provider}/${spec.id} (check auth).`, "warning");
 			return false;
 		}
-		if (spec.thinking) {
-			this.pi.setThinkingLevel(spec.thinking);
+		const targetThinking = spec.thinking ?? this.state.originalModel?.thinking;
+		if (targetThinking) {
+			this.pi.setThinkingLevel(targetThinking);
 		}
 		return true;
 	}
@@ -341,7 +342,9 @@ class PlanModeController {
 			...THINKING_LEVELS,
 		]);
 		const thinking =
-			levelChoice && levelChoice !== "keep current" ? (levelChoice as ThinkingLevel) : currentSpec?.thinking;
+			levelChoice && levelChoice !== "keep current"
+				? (levelChoice as ThinkingLevel)
+				: (currentSpec?.thinking ?? this.pi.getThinkingLevel());
 
 		return { provider: model.provider, id: model.id, thinking };
 	}
@@ -521,7 +524,7 @@ class PlanModeController {
 				if (feedback?.trim()) {
 					this.pi.sendUserMessage(
 						`Please revise the implementation plan (${filePath}) based on this feedback and update it via \`${WRITE_PLAN_TOOL}\`:\n\n${feedback.trim()}`,
-						{ deliverAs: "followUp" },
+						ctx.isIdle() ? undefined : { deliverAs: "followUp" },
 					);
 				}
 				return;
@@ -560,17 +563,13 @@ class PlanModeController {
 		this.updateStatus(ctx);
 		this.persistState();
 
-		this.pi.sendMessage(
-			{
-				customType: "plan-mode-execute",
-				content: `**Handing off to Executor (${this.formatSpec(config.executor)}):** ${title} (\`${filePath}\`)`,
-				display: true,
-			},
-			{ deliverAs: "followUp" },
-		);
+		this.pi.sendMessage({
+			customType: "plan-mode-execute",
+			content: `**Handing off to Executor (${this.formatSpec(config.executor)}):** ${title} (\`${filePath}\`)`,
+			display: true,
+		});
 		this.pi.sendUserMessage(
 			`Execute the approved implementation plan "${title}" (${filePath}).\n\nApproved Plan:\n\n${content}`,
-			{ deliverAs: "followUp" },
 		);
 	}
 
@@ -586,17 +585,13 @@ class PlanModeController {
 
 		const filePath = this.state.planFilePath ?? "(no plan file)";
 		const findingsBlock = escalation.findings ? `\n\nFindings:\n${escalation.findings}` : "";
-		this.pi.sendMessage(
-			{
-				customType: "plan-mode-escalate",
-				content: `**Escalated back to Planner (${this.formatSpec(config.planner)}):** ${escalation.reason}`,
-				display: true,
-			},
-			{ deliverAs: "followUp" },
-		);
+		this.pi.sendMessage({
+			customType: "plan-mode-escalate",
+			content: `**Escalated back to Planner (${this.formatSpec(config.planner)}):** ${escalation.reason}`,
+			display: true,
+		});
 		this.pi.sendUserMessage(
 			`The Executor escalated back to you:\n\nReason: ${escalation.reason}${findingsBlock}\n\nInspect the current state, repair or update the plan (${filePath}) via \`${WRITE_PLAN_TOOL}\`, and hand execution back.`,
-			{ deliverAs: "followUp" },
 		);
 	}
 
@@ -609,17 +604,13 @@ class PlanModeController {
 		this.persistState();
 
 		const filePath = this.state.planFilePath ?? "(no plan file)";
-		this.pi.sendMessage(
-			{
-				customType: "plan-mode-review",
-				content: `**Planner Review (${this.formatSpec(config.planner)}):** verifying Executor changes against plan`,
-				display: true,
-			},
-			{ deliverAs: "followUp" },
-		);
+		this.pi.sendMessage({
+			customType: "plan-mode-review",
+			content: `**Planner Review (${this.formatSpec(config.planner)}):** verifying Executor changes against plan`,
+			display: true,
+		});
 		this.pi.sendUserMessage(
 			`Review the Executor's work against the plan (${filePath}). Inspect the changed files or run read-only checks. If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`; if fixes are needed, update the plan with \`${WRITE_PLAN_TOOL}\`.`,
-			{ deliverAs: "followUp" },
 		);
 	}
 
@@ -883,7 +874,8 @@ If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`. If fixes are n
 			}
 		});
 
-		this.pi.on("agent_end", async (_event, ctx) => {
+		this.pi.on("agent_settled", async (event, ctx) => {
+			if (event.aborted) return;
 			const config = this.loadConfig();
 
 			if (this.state.phase === "executing") {

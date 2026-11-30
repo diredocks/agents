@@ -929,6 +929,12 @@ export default function turnCollapseExtension(pi: ExtensionAPI): void {
 		scheduleRefresh();
 	});
 
+	pi.on("agent_start", (_event, ctx) => {
+		context = ctx;
+		if (ctx.mode !== "tui") return;
+		scheduleRefresh();
+	});
+
 	pi.on("agent_settled", (_event, ctx) => {
 		context = ctx;
 		if (ctx.mode !== "tui") return;
