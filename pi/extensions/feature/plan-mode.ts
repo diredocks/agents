@@ -949,9 +949,7 @@ If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`. If fixes are n
 		});
 
 		this.pi.on("session_start", async (_event, ctx) => {
-			if (this.pi.getFlag("plan") === true) {
-				this.state.phase = "planning";
-			}
+			const flagPlan = this.pi.getFlag("plan") === true;
 
 			const entries = ctx.sessionManager.getEntries();
 			const saved = entries
@@ -968,6 +966,12 @@ If everything satisfies the plan, call \`${COMPLETE_PLAN_TOOL}\`. If fixes are n
 					reviewRounds: saved.data.reviewRounds ?? 0,
 					originalModel: saved.data.originalModel,
 				};
+			}
+
+			// `--plan` is an explicit request for this start, so it wins over an
+			// `idle` phase persisted by a previous `/plan off` in the same session.
+			if (flagPlan && this.state.phase === "idle") {
+				this.state.phase = "planning";
 			}
 
 			if (this.state.phase !== "idle") {
