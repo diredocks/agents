@@ -33,6 +33,7 @@ import jump from "./feature/jump.ts";
 import magpie from "./feature/magpie.ts";
 import minimalMode from "./renderer/minimal-mode.ts";
 import pinnedPrompt from "./shell/pinned-prompt.ts";
+import planMode from "./feature/plan-mode.ts";
 import thinkingSpinner from "./renderer/thinking-spinner.ts";
 import todoCompact from "./shell/todo-compact.ts";
 import todoRow from "./renderer/todo-row.ts";
@@ -53,6 +54,7 @@ export default function (pi: ExtensionAPI): void {
 	magpie(pi);
 	minimalMode(pi);
 	pinnedPrompt(pi);
+	planMode(pi);
 	thinkingSpinner(pi);
 	todoCompact(pi);
 	todoRow(pi);
