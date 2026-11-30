@@ -103,6 +103,7 @@ import {
 	type MessageLike,
 	type ScrollableComponent,
 } from "../../lib/tui-tree.ts";
+import { captureTui } from "../../lib/capture-tui.ts";
 
 const WIDGET_KEY = "turn-collapse";
 
@@ -921,15 +922,9 @@ export default function turnCollapseExtension(pi: ExtensionAPI): void {
 		if (ctx.mode !== "tui") return;
 
 		// Zero-height widget whose only purpose is to hand us the TUI instance.
-		const capture: Component & { dispose?(): void } = { render: () => [], invalidate() {} };
-		ctx.ui.setWidget(
-			WIDGET_KEY,
-			(nextTui) => {
-				tui = nextTui;
-				return capture;
-			},
-			{ placement: "belowEditor" },
-		);
+		captureTui(ctx, WIDGET_KEY, (nextTui) => {
+			tui = nextTui;
+		});
 
 		scheduleRefresh();
 	});

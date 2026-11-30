@@ -34,7 +34,8 @@ import {
 	sliceByColumn,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
-import { collectUserMessageRows, findTranscript } from "../../lib/tui-tree.ts";
+import { collectUserMessages, findTranscript, walkComponents } from "../../lib/tui-tree.ts";
+import { captureTui } from "../../lib/capture-tui.ts";
 
 const CAPTURE_WIDGET_KEY = "pinned-prompt";
 const BUTTON_TEXT = " ^ ";
@@ -57,24 +58,22 @@ interface PatchableEditor extends Component {
 
 /** First focusable text editor in the component tree. */
 function findEditor(node: unknown): PatchableEditor | undefined {
-	if (!node || typeof node !== "object") return undefined;
-	const candidate = node as PatchableEditor & { handleInput?: unknown; setText?: unknown };
-	if (
-		typeof candidate.handleInput === "function" &&
-		typeof candidate.setText === "function" &&
-		typeof candidate.render === "function" &&
-		typeof candidate.handleMouse === "function"
-	) {
-		return candidate;
-	}
-	const children = (node as { children?: unknown }).children;
-	if (Array.isArray(children)) {
-		for (const child of children) {
-			const found = findEditor(child);
-			if (found) return found;
+	let editor: PatchableEditor | undefined;
+	walkComponents(node, (candidate) => {
+		if (editor) return false;
+		const editable = candidate as PatchableEditor & { handleInput?: unknown; setText?: unknown };
+		if (
+			typeof editable.handleInput === "function" &&
+			typeof editable.setText === "function" &&
+			typeof editable.render === "function" &&
+			typeof editable.handleMouse === "function"
+		) {
+			editor = editable;
+			return false;
 		}
-	}
-	return undefined;
+		return undefined;
+	});
+	return editor;
 }
 
 /** Scroll to the user message just above the current viewport top. */
@@ -93,7 +92,9 @@ function jumpToPreviousUserMessage(ctx: ExtensionContext, tui: TUI | undefined):
 	}
 
 	const width = scroll.getContentWidth(tui.terminal.columns);
-	const rows = collectUserMessageRows(document, width).filter((row) => row < scroll.scrollTop);
+	const rows = collectUserMessages(document, width)
+		.map((item) => item.row)
+		.filter((row) => row < scroll.scrollTop);
 	const target = rows.at(-1);
 	if (target === undefined) {
 		ctx.ui.notify("No earlier user message to jump to", "info");
@@ -196,11 +197,9 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.mode !== "tui") return;
 
 		// Zero-height capture widget: gives us the TUI so we can reach the editor.
-		const capture: Component & { dispose?(): void } = { render: () => [], invalidate() {} };
-		ctx.ui.setWidget(CAPTURE_WIDGET_KEY, (nextTui) => {
+		captureTui(ctx, CAPTURE_WIDGET_KEY, (nextTui) => {
 			tui = nextTui;
-			return capture;
-		}, { placement: "belowEditor" });
+		});
 
 		applyButtonPatch();
 		scheduleButtonPatch();

@@ -10,7 +10,7 @@
 | `extensions/shell/` | Terminal chrome and input: footer, prompt editor, history, aliases, indicators. |
 | `extensions/feature/` | Commands, events, behavior: branching, notifications, elapsed time, web tools. |
 | `extensions/renderer/` | Transcript and tool rendering: minimal mode, spinner, turn collapse, compact rows. |
-| `lib/` | Shared helpers: HTML→Markdown, tool output bounding, TUI tree access. |
+| `lib/` | Shared helpers: HTML→Markdown, tool output bounding, duration/text formatting, TUI tree access, TUI capture widget. |
 | `backup/` | Read-only snapshots of my global pi config. Ignore. |
 
 ## Add an extension

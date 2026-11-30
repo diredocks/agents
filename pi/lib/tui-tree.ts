@@ -62,19 +62,43 @@ export function safeRenderHeight(node: unknown, width: number): number {
 	}
 }
 
+/**
+ * Depth-first walk over the live component tree.
+ *
+ * `visit` runs on every object node; returning `false` stops the walk from
+ * descending into that node's children (its siblings are still visited, so a
+ * hit can be recorded and the traversal still complete).
+ */
+export function walkComponents(root: unknown, visit: (node: LooseComponent) => boolean | void): void {
+	if (!root || typeof root !== "object") return;
+	const candidate = root as LooseComponent;
+	if (visit(candidate) === false) return;
+	if (!Array.isArray(candidate.children)) return;
+	for (const child of candidate.children) walkComponents(child, visit);
+}
+
+/** Whether a component is a scroll view, i.e. has the scroll API and children. */
+function isScrollView(node: LooseComponent): node is ScrollableComponent {
+	const candidate = node as Partial<ScrollableComponent>;
+	return (
+		typeof candidate.scrollTo === "function" &&
+		typeof candidate.getContentWidth === "function" &&
+		Array.isArray(node.children)
+	);
+}
+
 /** First scroll view reachable from the layout root (the transcript). */
 export function findScrollView(node: unknown): ScrollableComponent | undefined {
-	if (!node || typeof node !== "object") return undefined;
-	const candidate = node as { children?: unknown; scrollTo?: unknown; getContentWidth?: unknown };
-	if (typeof candidate.scrollTo === "function" && typeof candidate.getContentWidth === "function") {
-		if (Array.isArray(candidate.children)) return candidate as unknown as ScrollableComponent;
-	}
-	if (!Array.isArray(candidate.children)) return undefined;
-	for (const child of candidate.children) {
-		const found = findScrollView(child);
-		if (found) return found;
-	}
-	return undefined;
+	let found: ScrollableComponent | undefined;
+	walkComponents(node, (candidate) => {
+		if (found) return false;
+		if (isScrollView(candidate)) {
+			found = candidate;
+			return false;
+		}
+		return undefined;
+	});
+	return found;
 }
 
 /** The transcript scroll view and its document container. */
@@ -87,27 +111,6 @@ export function findTranscript(
 	const document = scroll?.children[0];
 	if (!scroll || !document) return undefined;
 	return { scroll, document };
-}
-
-/** Start rows of every user message in the rendered transcript, oldest first. */
-export function collectUserMessageRows(root: unknown, width: number): number[] {
-	const rows: number[] = [];
-
-	const walk = (node: unknown, baseRow: number): void => {
-		if (isUserMessageComponent(node)) rows.push(baseRow);
-
-		const children = (node as { children?: unknown } | undefined)?.children;
-		if (!Array.isArray(children)) return;
-
-		let row = baseRow;
-		for (const child of children) {
-			walk(child, row);
-			row += safeRenderHeight(child, width);
-		}
-	};
-
-	walk(root, 0);
-	return rows;
 }
 
 /** User message components with their start row and text, oldest first. */

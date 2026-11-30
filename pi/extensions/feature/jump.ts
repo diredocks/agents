@@ -34,6 +34,8 @@ import {
 	truncateToWidth,
 } from "@earendil-works/pi-tui";
 import { collectUserMessages, findTranscript } from "../../lib/tui-tree.ts";
+import { captureTui } from "../../lib/capture-tui.ts";
+import { singleLine } from "../../lib/text.ts";
 
 const WIDGET_KEY = "jump-to-prompt";
 const MAX_RESULTS = 10;
@@ -67,10 +69,6 @@ function collectPrompts(tui: TUI | undefined): JumpItem[] {
 /* ------------------------------------------------------------------ */
 /* Widget                                                              */
 /* ------------------------------------------------------------------ */
-
-function singleLine(text: string): string {
-	return text.replace(/\s*\n\s*/g, " ⏎ ");
-}
 
 class JumpWidget implements Component {
 	constructor(
@@ -247,13 +245,13 @@ export default function jumpExtension(pi: ExtensionAPI) {
 
 		// Persistent widget: it captures the TUI and renders the list while the
 		// search is active, and renders nothing otherwise.
-		ctx.ui.setWidget(
+		captureTui(
+			ctx,
 			WIDGET_KEY,
-			(nextTui, theme) => {
+			(nextTui) => {
 				tui = nextTui;
-				return new JumpWidget(state, theme);
 			},
-			{ placement: "belowEditor" },
+			() => new JumpWidget(state, ctx.ui.theme),
 		);
 
 		unsubscribeInput?.();

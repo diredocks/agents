@@ -31,7 +31,9 @@
 
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { Component, TUI } from "@earendil-works/pi-tui";
+import type { TUI } from "@earendil-works/pi-tui";
+import { captureTui } from "../../lib/capture-tui.ts";
+import { formatDuration } from "../../lib/duration.ts";
 
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const INTERVAL_MS = 80;
@@ -50,16 +52,7 @@ function isAssistantMessage(message: unknown): message is AssistantMessage {
 
 /** `420ms`, `45s`, `1m 30s`, or `1h 2m 3s`. The `Thinking for ` prefix is added by the caller. */
 function formatThinkingDuration(ms: number): string {
-	if (ms < 1000) return `${Math.round(ms)}ms`;
-
-	const totalSeconds = Math.round(ms / 1000);
-	const hours = Math.floor(totalSeconds / 3600);
-	const minutes = Math.floor((totalSeconds % 3600) / 60);
-	const seconds = totalSeconds % 60;
-
-	if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
-	if (minutes > 0) return `${minutes}m ${seconds}s`;
-	return `${seconds}s`;
+	return formatDuration(ms, { milliseconds: true, roundSeconds: true });
 }
 
 /**
@@ -266,18 +259,13 @@ export default function (pi: ExtensionAPI) {
 
 		// Below-editor avoids the blank leading spacer that above-editor widgets
 		// add. The component itself is zero-height; it only captures the TUI.
-		const capture: Component & { dispose: () => void } = {
-			render: () => [],
-			invalidate() {},
-			dispose: () => stop(),
-		};
-		ctx.ui.setWidget(
+		captureTui(
+			ctx,
 			"thinking-spinner",
-			(t) => {
-				tui = t;
-				return capture;
+			(nextTui) => {
+				tui = nextTui;
 			},
-			{ placement: "belowEditor" },
+			(widget) => ({ ...widget, dispose: () => stop() }),
 		);
 	});
 }

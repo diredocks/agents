@@ -29,7 +29,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { parseSkillBlock } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { isUserMessageComponent, safeRenderHeight } from "../../lib/tui-tree.ts";
+import { isUserMessageComponent, safeRenderHeight, walkComponents } from "../../lib/tui-tree.ts";
+import { captureTui } from "../../lib/capture-tui.ts";
 
 const COMMAND = "branch-here";
 const CAPTURE_WIDGET_KEY = "branch-here";
@@ -74,13 +75,20 @@ function userMessageText(message: { content?: unknown }): string {
 		.join("");
 }
 
-function singleLine(text: string): string {
+/**
+ * Collapse every whitespace run (newlines included) to a single space.
+ *
+ * Not `lib/text.ts`'s `singleLine`: that one keeps the line break visible as
+ * ` ⏎ ` for the multi-line pickers, while these previews are plain one-line
+ * labels for a confirm dialog and a select list.
+ */
+function collapseWhitespace(text: string): string {
 	return text.replace(/\s+/g, " ").trim();
 }
 
 /** Shorten a prompt for a one-line preview. */
 function preview(text: string): string {
-	const line = singleLine(text);
+	const line = collapseWhitespace(text);
 	return line.length > PREVIEW_LENGTH ? `${line.slice(0, PREVIEW_LENGTH)}…` : line;
 }
 
@@ -150,14 +158,12 @@ function clickRows(
  */
 function findClickContainers(node: unknown): PatchableContainer[] {
 	const result: PatchableContainer[] = [];
-	const visit = (candidate: unknown): void => {
-		if (!candidate || typeof candidate !== "object") return;
-		const children = (candidate as { children?: unknown }).children;
+	walkComponents(node, (candidate) => {
+		const children = candidate.children;
 		if (!Array.isArray(children)) return;
 		if (children.some(isUserMessageComponent)) result.push(candidate as PatchableContainer);
-		for (const child of children) visit(child);
-	};
-	visit(node);
+		return undefined;
+	});
 	return result;
 }
 
@@ -305,22 +311,21 @@ export default function branchHereExtension(pi: ExtensionAPI) {
 		// Zero-height capture widget: gives us the TUI so we can reach the transcript.
 		// Its render callback re-checks for clickable containers, which covers the
 		// initial render and containers recreated by other extensions.
-		const capture: Component & { dispose?(): void } = {
-			render: () => {
-				schedulePatch();
-				return [];
-			},
-			invalidate() {},
-		};
-		ctx.ui.setWidget(
+		captureTui(
+			ctx,
 			CAPTURE_WIDGET_KEY,
 			(nextTui) => {
 				tui = nextTui;
 				applyPatch();
 				schedulePatch();
-				return capture;
 			},
-			{ placement: "belowEditor" },
+			(widget) => ({
+				...widget,
+				render: () => {
+					schedulePatch();
+					return [];
+				},
+			}),
 		);
 
 		applyPatch();
