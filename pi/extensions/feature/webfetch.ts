@@ -122,6 +122,46 @@ function decodeBody(body: ArrayBuffer, contentType: string): string {
 	}
 }
 
+/**
+ * Read a response body, rejecting it as soon as it exceeds `limit`.
+ *
+ * `response.arrayBuffer()` would buffer the whole body first, so a chunked
+ * response (no `content-length`) or a lying server could stream far past the
+ * cap before the size is noticed. The declared length is checked up front as a
+ * cheap short-circuit; the stream itself is the authoritative limit.
+ */
+async function readBounded(response: Response, limit: number): Promise<ArrayBuffer> {
+	const declaredLength = Number(response.headers.get("content-length") ?? 0)
+	if (declaredLength > limit) {
+		throw new Error(`Response too large (${formatSize(declaredLength)} exceeds ${formatSize(limit)})`)
+	}
+	if (!response.body) return new ArrayBuffer(0)
+
+	const reader = response.body.getReader()
+	const chunks: Uint8Array[] = []
+	let received = 0
+	for (;;) {
+		const { done, value } = await reader.read()
+		if (done) break
+		received += value.byteLength
+		if (received > limit) {
+			// Release the connection; the stream is the authoritative limit, so an
+			// aborted read must not keep downloading in the background.
+			void reader.cancel().catch(() => {})
+			throw new Error(`Response too large (exceeds ${formatSize(limit)})`)
+		}
+		chunks.push(value)
+	}
+
+	const body = new Uint8Array(received)
+	let offset = 0
+	for (const chunk of chunks) {
+		body.set(chunk, offset)
+		offset += chunk.byteLength
+	}
+	return body.buffer
+}
+
 function isTextual(mime: string): boolean {
 	return (
 		!mime ||
@@ -208,14 +248,7 @@ Use webfetch when you already know the URL and want it fetched locally. If a pag
 				: initial
 		if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText} for ${url.toString()}`)
 
-		const declaredLength = Number(response.headers.get("content-length") ?? 0)
-		if (declaredLength > MAX_RESPONSE_BYTES) {
-			throw new Error(`Response too large (${formatSize(declaredLength)} exceeds ${formatSize(MAX_RESPONSE_BYTES)})`)
-		}
-		const body = await response.arrayBuffer()
-		if (body.byteLength > MAX_RESPONSE_BYTES) {
-			throw new Error(`Response too large (${formatSize(body.byteLength)} exceeds ${formatSize(MAX_RESPONSE_BYTES)})`)
-		}
+		const body = await readBounded(response, MAX_RESPONSE_BYTES)
 
 		const contentType = response.headers.get("content-type") ?? ""
 		const mime = (contentType.split(";")[0] ?? "").trim().toLowerCase()
