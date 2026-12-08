@@ -1,6 +1,6 @@
 /**
  * Shared duration formatting for the elapsed-time, working-elapsed,
- * desktop-notify, and thinking-spinner extensions.
+ * and thinking-spinner extensions.
  *
  * Each of those grew its own formatter with a slightly different vocabulary
  * (`0.5s` vs `1s`, `2m3s` vs `2m 3s`, `1h0m` vs `1h 0m 0s`). The defaults here

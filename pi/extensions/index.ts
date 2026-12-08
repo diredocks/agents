@@ -26,7 +26,7 @@ import aliases from "./shell/aliases.ts";
 import askCompact from "./renderer/ask-compact.ts";
 import betterFooter from "./shell/better-footer.ts";
 import branchHere from "./feature/branch-here.ts";
-import desktopNotify from "./feature/desktop-notify.ts";
+import completionNotify from "./feature/completion-notify.ts";
 import elapsedTime from "./feature/elapsed-time.ts";
 import inputHistory from "./shell/input-history.ts";
 import jump from "./feature/jump.ts";
@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI): void {
 	askCompact(pi);
 	betterFooter(pi);
 	branchHere(pi);
-	desktopNotify(pi);
+	completionNotify(pi);
 	elapsedTime(pi);
 	inputHistory(pi);
 	jump(pi);
